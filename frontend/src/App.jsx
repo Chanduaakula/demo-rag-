@@ -1,23 +1,26 @@
 import { useState, useEffect, useCallback } from 'react'
 import FileUpload from './components/FileUpload'
 import ChatWindow from './components/ChatWindow'
+import Lightbox from './components/Lightbox'
 import './App.css'
 
 const API = import.meta.env.VITE_API_URL || ''
 
 // An image tile; falls back to the file name if the file can't be loaded
 // (e.g. it was indexed earlier and is not stored on this server).
-function ImageTile({ doc }) {
+function ImageTile({ doc, onOpen }) {
   const [failed, setFailed] = useState(false)
   if (failed) return <div className="image-tile-missing" title={doc.name}>{doc.name}</div>
   return (
-    <img
-      src={`${API}${doc.image_url}`}
-      alt={doc.name}
-      title={doc.name}
-      loading="lazy"
-      onError={() => setFailed(true)}
-    />
+    <button type="button" className="image-tile" onClick={onOpen} title={doc.name} aria-label={`View ${doc.name}`}>
+      <img
+        src={`${API}${doc.image_url}`}
+        alt={doc.name}
+        loading="lazy"
+        onError={() => setFailed(true)}
+      />
+      <span className="image-tile-label">{doc.name.replace(/\.[^.]+$/, '')}</span>
+    </button>
   )
 }
 
@@ -33,6 +36,7 @@ function FileRow({ icon, name }) {
 export default function App() {
   const [docs, setDocs] = useState([])
   const [online, setOnline] = useState(null) // null = checking, true/false afterwards
+  const [viewer, setViewer] = useState(null) // index of the library image open in the viewer
 
   // Everything already in the database, not just what was uploaded in this session.
   const loadDocs = useCallback(async () => {
@@ -105,7 +109,7 @@ export default function App() {
               <div className="library-group">
                 <span className="group-label">Images ({images.length})</span>
                 <div className="image-grid">
-                  {images.map((d) => <ImageTile key={`i:${d.name}`} doc={d} />)}
+                  {images.map((d, i) => <ImageTile key={`i:${d.name}`} doc={d} onOpen={() => setViewer(i)} />)}
                 </div>
               </div>
             )}
@@ -122,9 +126,18 @@ export default function App() {
         </aside>
 
         <main className="chat-area">
-          <ChatWindow />
+          <ChatWindow stats={{ documents: texts.length, images: images.length, songs: songs.length }} />
         </main>
       </div>
+
+      {viewer !== null && (
+        <Lightbox
+          items={images.map((d) => ({ src: `${API}${d.image_url}`, name: d.name }))}
+          index={viewer}
+          onClose={() => setViewer(null)}
+          onNav={setViewer}
+        />
+      )}
     </div>
   )
 }

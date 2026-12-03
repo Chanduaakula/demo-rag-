@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import Lightbox from './Lightbox'
 import './ChatWindow.css'
 
 const API = import.meta.env.VITE_API_URL || ''
@@ -13,13 +14,26 @@ const SUGGESTIONS = [
   { icon: '🎵', text: 'Play a song' },
 ]
 
-function MediaImage({ im }) {
+const FEATURES = [
+  { key: 'documents', tone: 'blue',   icon: '📄', title: 'Documents', text: 'Ask questions and get answers with sources from your PDFs and text files.' },
+  { key: 'images',    tone: 'violet', icon: '🖼️', title: 'Images',    text: 'Find pictures by describing them, or search with a photo.' },
+  { key: 'songs',     tone: 'pink',   icon: '🎵', title: 'Songs',     text: 'Search your music by mood and play it right in the chat.' },
+]
+
+function MediaImage({ im, onOpen }) {
   const [failed, setFailed] = useState(false)
   if (failed) return <div className="media-card missing">{im.source}</div>
   return (
     <figure className="media-card">
-      <img src={`${API}${im.image_url}`} alt={im.source} loading="lazy" onError={() => setFailed(true)} />
-      <figcaption title={im.source}>{im.source}</figcaption>
+      <button type="button" className="media-thumb" onClick={onOpen} aria-label={`View ${im.source}`}>
+        <img src={`${API}${im.image_url}`} alt={im.source} loading="lazy" onError={() => setFailed(true)} />
+        <span className="media-zoom" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M15 3h6v6" /><path d="M9 21H3v-6" /><path d="M21 3l-7 7" /><path d="M3 21l7-7" />
+          </svg>
+        </span>
+      </button>
+      <figcaption title={im.source}>{im.source.replace(/\.[^.]+$/, '')}</figcaption>
     </figure>
   )
 }
@@ -38,6 +52,7 @@ function Markdown({ children }) {
 }
 
 function Message({ m }) {
+  const [viewer, setViewer] = useState(null)
   if (m.role === 'user') {
     return (
       <div className="msg user">
@@ -56,9 +71,22 @@ function Message({ m }) {
         <Markdown>{m.text || ''}</Markdown>
 
         {m.images?.length > 0 && (
-          <div className={`media-grid${m.images.length === 1 ? ' single' : ''}`}>
-            {m.images.map((im, k) => <MediaImage key={k} im={im} />)}
-          </div>
+          <>
+            <div className="media-label">
+              {m.images.length === 1 ? '1 matching image' : `${m.images.length} matching images`}
+            </div>
+            <div className={`media-grid${m.images.length === 1 ? ' single' : ''}`}>
+              {m.images.map((im, k) => <MediaImage key={k} im={im} onOpen={() => setViewer(k)} />)}
+            </div>
+            {viewer !== null && (
+              <Lightbox
+                items={m.images.map((im) => ({ src: `${API}${im.image_url}`, name: im.source }))}
+                index={viewer}
+                onClose={() => setViewer(null)}
+                onNav={setViewer}
+              />
+            )}
+          </>
         )}
 
         {m.songs?.map((s, k) => (
@@ -81,7 +109,7 @@ function Message({ m }) {
   )
 }
 
-export default function ChatWindow() {
+export default function ChatWindow({ stats = {} }) {
   const [messages, setMessages] = useState([])
   const [input,    setInput]    = useState('')
   const [loading,  setLoading]  = useState(false)
@@ -164,25 +192,13 @@ export default function ChatWindow() {
   }
 
   return (
-    <div className="chat-window">
+    <div className={`chat-window${messages.length === 0 ? ' empty' : ''}`}>
       <div className="messages">
         {messages.length === 0 ? (
           <div className="hero">
-            <div className="hero-mark" aria-hidden="true">
-              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-              </svg>
-            </div>
-            <h2>How can I help you?</h2>
-            <p>Ask about your documents, find images by description, or play a song.</p>
-            <div className="suggestions">
-              {SUGGESTIONS.map((s) => (
-                <button key={s.text} type="button" className="suggestion" onClick={() => send(s.text)}>
-                  <span className="s-icon">{s.icon}</span>
-                  <span className="s-text">{s.text}</span>
-                </button>
-              ))}
-            </div>
+            <span className="hero-badge"><i /> AI assistant for your files</span>
+            <h2>How can I <em>help you?</em></h2>
+            <p>Ask questions about your documents, find images by describing them, or play a song from your library.</p>
           </div>
         ) : (
           <div className="thread">
@@ -248,6 +264,36 @@ export default function ChatWindow() {
           </div>
         </div>
       </div>
+
+      {messages.length === 0 && (
+        <div className="landing">
+          <div className="suggestions">
+            {SUGGESTIONS.map((s) => (
+              <button key={s.text} type="button" className="suggestion" onClick={() => send(s.text)}>
+                <span className="s-icon">{s.icon}</span>
+                <span className="s-text">{s.text}</span>
+              </button>
+            ))}
+          </div>
+
+          <div className="features">
+            {FEATURES.map((f) => (
+              <div className={`feature ${f.tone}`} key={f.title}>
+                <div className="feature-icon">{f.icon}</div>
+                <div className="feature-body">
+                  <div className="feature-title">
+                    {f.title}
+                    <span className="feature-count">{stats[f.key] ?? 0}</span>
+                  </div>
+                  <div className="feature-text">{f.text}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <p className="landing-foot">Powered by Gemini embeddings and vector search · Your files stay private</p>
+        </div>
+      )}
     </div>
   )
 }
