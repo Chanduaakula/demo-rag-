@@ -20,6 +20,8 @@ IMAGE_MIN_SCORE = 0.68      # images scoring below this are never shown
 IMAGE_SCORE_MARGIN = 0.04   # ...nor are images this far below the best image match
 AUDIO_MIN_SCORE = 0.70      # songs below this are never shown (only checked when the question is about music)
 AUDIO_SCORE_MARGIN = 0.05
+TEXT_MAX_PASSAGES = 6       # most text passages given to the model
+TEXT_SCORE_MARGIN = 0.12    # ...and only those this close to the best passage
 MAX_IMAGES_TO_MODEL = 6     # how many matched images Gemini gets to look at
 
 # Image-to-image similarity runs much higher than text-to-image (unrelated pictures
@@ -29,15 +31,25 @@ IMG_QUERY_MARGIN = 0.06
 DUPLICATE_SCORE = 0.98      # the attached image itself, if it is already indexed
 
 SYSTEM_INSTRUCTION = (
-    "You are a helpful assistant for a library of uploaded documents and images. "
-    "You are given retrieved text passages and/or retrieved images. Retrieval is approximate, "
-    "so some passages may be unrelated to the question: ignore anything irrelevant. "
-    "Use the relevant text to answer fully. When images are provided, they are the matches "
-    "that will be shown to the user: briefly say what they show and how they relate to the "
-    "question. If the user attached their own image, they want results related to it. "
-    "When songs are listed, they are the matches shown to the user as players: mention them by file name. "
-    "Never claim there is no information when relevant images or text were provided. "
-    "Only say you don't know if nothing provided is relevant to the question."
+    "You are a precise, professional assistant for a private library of uploaded documents, "
+    "images and songs. Answer the user's question using ONLY the retrieved material you are given "
+    "(text passages, images, matching songs) and the earlier conversation.\n\n"
+    "Rules:\n"
+    "1. Accuracy first. Never invent facts, numbers, names or quotes. If the retrieved material does not "
+    "contain the answer, say so plainly in one sentence (for example: \"I could not find that in the "
+    "uploaded documents.\") and, if useful, say what the documents do cover.\n"
+    "2. Retrieval is approximate, so some passages are unrelated: silently ignore anything irrelevant.\n"
+    "3. Be direct. Start with the answer, then add only the supporting detail that helps. Keep it concise.\n"
+    "4. Use Markdown: short paragraphs, bullet lists for several items, **bold** for key terms, and a table "
+    "when comparing values. Keep numbers and units exactly as in the source.\n"
+    "5. When you use a document, mention its file name once, in plain words (for example: \"According to "
+    "Telangana_Chilli_Farming.pdf, ...\"). Do not add a sources list; the app shows sources itself.\n"
+    "6. When images are provided, they are the matches the user will see: say in a sentence what each shows "
+    "and how it relates to the question. If the user attached their own image, they want related results.\n"
+    "7. When songs are listed, they are shown to the user as players: mention them by file name.\n"
+    "8. For follow-up questions such as \"tell me more\" or \"and the second one?\", use the earlier "
+    "conversation to understand what is meant.\n"
+    "9. Reply in the language the user wrote in."
 )
 
 
@@ -89,16 +101,28 @@ def _load_stored_image(image_url: str) -> Optional[types.Part]:
         return types.Part.from_bytes(data=f.read(), mime_type=mime)
 
 
-def _answer(question: str, results: list[dict], query_image: Optional[types.Part] = None) -> dict:
+def _answer(question: str, results: list[dict], query_image: Optional[types.Part] = None,
+            history: Optional[list] = None) -> dict:
     results = _keep_matching_audio(_keep_matching_images(results, by_image=query_image is not None), question)
     audio_results = [r for r in results if r["type"] == "audio"]
-    text_results = [r for r in results if r["type"] == "text"]
+    text_results = sorted((r for r in results if r["type"] == "text"), key=lambda r: -r["score"])
+    if text_results:
+        best_text = text_results[0]["score"]
+        text_results = [r for r in text_results if r["score"] >= best_text - TEXT_SCORE_MARGIN][:TEXT_MAX_PASSAGES]
+    shown = {id(r) for r in text_results}
+    results = [r for r in results if r["type"] != "text" or id(r) in shown]
     image_results = [r for r in results if r["type"] == "image"]
 
     contents: list = []
+    if history:
+        convo = "\n".join(f"{'User' if h.role == 'user' else 'Assistant'}: {h.text}" for h in history if h.text)
+        if convo:
+            contents.append(f"Earlier conversation:\n{convo}")
     if text_results:
-        context = "\n\n---\n\n".join(r["text"] for r in text_results)
-        contents.append(f"Retrieved text passages:\n\n{context}")
+        context = "\n\n---\n\n".join(f"[{r['source']}]\n{r['text']}" for r in text_results)
+        contents.append(f"Retrieved text passages (each starts with its file name):\n\n{context}")
+    else:
+        contents.append("Retrieved text passages: none.")
     if query_image is not None:
         contents.append("The user attached this image:")
         contents.append(query_image)
@@ -117,14 +141,21 @@ def _answer(question: str, results: list[dict], query_image: Optional[types.Part
         contents=contents,
         config=types.GenerateContentConfig(
             system_instruction=SYSTEM_INSTRUCTION,
-            max_output_tokens=1024,
+            max_output_tokens=2048,
+            temperature=0.2,
         ),
     )
     return {"answer": response.text, "sources": results}
 
 
+class ChatTurn(BaseModel):
+    role: str
+    text: str = ""
+
+
 class QueryRequest(BaseModel):
     question: str
+    history: list[ChatTurn] = []    # recent messages, so follow-up questions make sense
 
 
 GREETING = re.compile(
@@ -136,13 +167,20 @@ GREETING = re.compile(
 async def query_documents(req: QueryRequest):
     if GREETING.match(req.question):
         return {"answer": "How can I help you?", "sources": []}
-    results = search_chunks(get_embedding(req.question), top_k=TOP_K)
+    history = [h for h in req.history if h.text][-6:]
+    # A short follow-up ("tell me more") has no keywords of its own: search with the previous question too.
+    search_text = req.question
+    if history and len(req.question.split()) < 6:
+        previous = [h.text for h in history if h.role == "user"]
+        if previous:
+            search_text = f"{previous[-1]} {req.question}"
+    results = search_chunks(get_embedding(search_text), top_k=TOP_K)
     if not results:
         return {
             "answer": "No relevant documents found. Please upload some documents first.",
             "sources": [],
         }
-    return _answer(req.question, results)
+    return _answer(req.question, results, history=history)
 
 
 @router.post("/query-with-image")
