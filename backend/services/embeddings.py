@@ -36,3 +36,12 @@ def get_image_embedding(image_bytes: bytes, mime_type: str) -> list[float]:
         config=types.EmbedContentConfig(output_dimensionality=EMBEDDING_DIM),
     )
     return _normalize(response.embeddings[0].values)
+
+def get_audio_embedding(audio_bytes: bytes, mime_type: str) -> list[float]:
+    """Song/audio clip -> vector. Same space as text, so "calm piano music" can find a song."""
+    response = _get_client().models.embed_content(
+        model=EMBEDDING_MODEL,
+        contents=types.Part.from_bytes(data=audio_bytes, mime_type=mime_type),
+        config=types.EmbedContentConfig(output_dimensionality=EMBEDDING_DIM),
+    )
+    return _normalize(response.embeddings[0].values)

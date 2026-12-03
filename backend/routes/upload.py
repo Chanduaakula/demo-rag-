@@ -1,12 +1,14 @@
 import os
 from fastapi import APIRouter, UploadFile, File, HTTPException
 from services.document_processor import process_document
-from services.vector_store import upsert_chunks, upsert_image, list_documents
+from services.vector_store import upsert_chunks, upsert_image, upsert_audio, list_documents
 
 router = APIRouter()
 
 TEXT_TYPES = {"application/pdf", "text/plain"}
 IMAGE_TYPES = {"image/png", "image/jpeg", "image/webp"}
+AUDIO_TYPES = {"audio/mpeg", "audio/mp3", "audio/wav", "audio/x-wav", "audio/wave", "audio/ogg", "audio/flac", "audio/x-flac", "audio/aac", "audio/mp4", "audio/x-m4a"}
+AUDIO_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "audio")
 IMAGE_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "images")
 
 @router.post("/upload")
@@ -21,8 +23,20 @@ async def upload_document(file: UploadFile = File(...)):
         upsert_image(content, file.content_type, name)
         return {"message": f"Uploaded image '{name}'", "chunks": 1}
 
+    if file.content_type in AUDIO_TYPES:
+        os.makedirs(AUDIO_DIR, exist_ok=True)
+        name = os.path.basename(file.filename)
+        try:
+            mime = "audio/mpeg" if file.content_type == "audio/mp3" else file.content_type
+            upsert_audio(content, mime, name)
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=f"Could not index this song (it may be too long, try a clip under ~80 seconds): {e}")
+        with open(os.path.join(AUDIO_DIR, name), "wb") as f:
+            f.write(content)
+        return {"message": f"Uploaded song '{name}'", "chunks": 1}
+
     if file.content_type not in TEXT_TYPES:
-        raise HTTPException(status_code=400, detail="Only PDF, TXT, PNG, JPG or WEBP files are supported.")
+        raise HTTPException(status_code=400, detail="Only PDF, TXT, images (PNG, JPG, WEBP) or audio (MP3, WAV, OGG, FLAC, M4A) files are supported.")
 
     chunks = process_document(content, file.filename, file.content_type)
     if not chunks:

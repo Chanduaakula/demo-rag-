@@ -1,16 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
 import './ChatWindow.css'
 
-const WELCOME = [
-  'Hello! Here is what I can do:',
-  '',
-  '📄 Answer questions about your documents: upload a PDF or TXT in the sidebar, then ask me anything about it.',
-  '🖼️ Find images by description: upload PNG, JPG or WEBP images, then ask things like "show me cats" or "city skyline at sunset". I show every matching image and describe what it shows.',
-  '📎 Find similar images: click the paperclip, attach a picture, and press Send to get related images from your library (add a question if you like).',
-  '🗂️ Everything already indexed is listed in the sidebar, with images shown as thumbnails.',
-  '',
-  'I only know what has been uploaded, so if something is not in your files, I will say so.',
-].join('\n')
+const WELCOME = 'How can I help you?'
 
 export default function ChatWindow() {
   const [messages, setMessages] = useState([{ role: 'assistant', text: WELCOME }])
@@ -65,9 +56,15 @@ export default function ChatWindow() {
       let data
       try { data = JSON.parse(text) } catch { data = { answer: text } }
       if (!res.ok) throw new Error(data.detail || 'Query failed')
-      setMessages((prev) => [...prev, { role: 'assistant', text: data.answer, images: (data.sources || []).filter((s) => s.type === 'image') }])
-    } catch {
-      setMessages((prev) => [...prev, { role: 'assistant', text: 'Error: could not reach the server.' }])
+      setMessages((prev) => [...prev, { role: 'assistant', text: data.answer, images: (data.sources || []).filter((s) => s.type === 'image'), songs: (data.sources || []).filter((s) => s.type === 'audio') }])
+    } catch (e) {
+      const quota = /429|RESOURCE_EXHAUSTED|quota/i.test(e.message || '')
+      const msg = e instanceof TypeError
+        ? 'Error: could not reach the server.'
+        : quota
+          ? 'Error: the Gemini API daily quota is used up. Wait for the reset or use another GEMINI_API_KEY.'
+          : `Error: ${e.message}`
+      setMessages((prev) => [...prev, { role: 'assistant', text: msg }])
     } finally {
       setLoading(false)
     }
@@ -87,6 +84,12 @@ export default function ChatWindow() {
               {m.images?.map((im, k) => (
                 <img key={k} src={`${import.meta.env.VITE_API_URL || ''}${im.image_url}`} alt={im.source}
                      style={{ display: 'block', maxWidth: 260, marginTop: 8, borderRadius: 8 }} />
+              ))}
+              {m.songs?.map((s, k) => (
+                <div key={k} style={{ marginTop: 8 }}>
+                  <div style={{ fontSize: 12, opacity: 0.7 }}>🎵 {s.source}</div>
+                  <audio controls src={`${import.meta.env.VITE_API_URL || ''}${s.audio_url}`} style={{ width: 260 }} />
+                </div>
               ))}
             </div>
           </div>

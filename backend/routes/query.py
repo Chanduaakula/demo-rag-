@@ -1,5 +1,6 @@
 import mimetypes
 import os
+import re
 from typing import Optional
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
@@ -17,6 +18,8 @@ CHAT_MODEL = "gemini-3.5-flash-lite"
 TOP_K = 20                  # fetch plenty so several matching images can all show up
 IMAGE_MIN_SCORE = 0.68      # images scoring below this are never shown
 IMAGE_SCORE_MARGIN = 0.04   # ...nor are images this far below the best image match
+AUDIO_MIN_SCORE = 0.70      # songs below this are never shown (only checked when the question is about music)
+AUDIO_SCORE_MARGIN = 0.05
 MAX_IMAGES_TO_MODEL = 6     # how many matched images Gemini gets to look at
 
 # Image-to-image similarity runs much higher than text-to-image (unrelated pictures
@@ -32,9 +35,28 @@ SYSTEM_INSTRUCTION = (
     "Use the relevant text to answer fully. When images are provided, they are the matches "
     "that will be shown to the user: briefly say what they show and how they relate to the "
     "question. If the user attached their own image, they want results related to it. "
+    "When songs are listed, they are the matches shown to the user as players: mention them by file name. "
     "Never claim there is no information when relevant images or text were provided. "
     "Only say you don't know if nothing provided is relevant to the question."
 )
+
+
+MUSIC_WORDS = re.compile(
+    r"\b(songs?|music|musical|melod(?:y|ies|ic)|tunes?|tracks?|audio|ringtones?|sounds?|"
+    r"playlist|listen|play|singer|lyrics?|instrumental|beats?)\b", re.I)
+
+
+def _keep_matching_audio(results: list[dict], question: str = "") -> list[dict]:
+    """Text-to-audio scores barely vary (even "hi" scores like a real match), so a score
+    cutoff alone cannot tell them apart. Only show songs when the question is about music."""
+    if not MUSIC_WORDS.search(question or ""):
+        return [r for r in results if r["type"] != "audio"]
+    scores = [r["score"] for r in results if r["type"] == "audio"]
+    best = max(scores, default=0)
+    return [
+        r for r in results
+        if r["type"] != "audio" or (r["score"] >= AUDIO_MIN_SCORE and r["score"] >= best - AUDIO_SCORE_MARGIN)
+    ]
 
 
 def _keep_matching_images(results: list[dict], by_image: bool = False) -> list[dict]:
@@ -68,7 +90,8 @@ def _load_stored_image(image_url: str) -> Optional[types.Part]:
 
 
 def _answer(question: str, results: list[dict], query_image: Optional[types.Part] = None) -> dict:
-    results = _keep_matching_images(results, by_image=query_image is not None)
+    results = _keep_matching_audio(_keep_matching_images(results, by_image=query_image is not None), question)
+    audio_results = [r for r in results if r["type"] == "audio"]
     text_results = [r for r in results if r["type"] == "text"]
     image_results = [r for r in results if r["type"] == "image"]
 
@@ -84,6 +107,9 @@ def _answer(question: str, results: list[dict], query_image: Optional[types.Part
         if part is not None:
             contents.append(f"Retrieved image (file: {r['source']}):")
             contents.append(part)
+    if audio_results:
+        names = ", ".join(r["source"] for r in audio_results)
+        contents.append(f"Matching songs (shown to the user as audio players): {names}")
     contents.append(f"Question: {question}")
 
     response = _get_client().models.generate_content(
@@ -101,8 +127,15 @@ class QueryRequest(BaseModel):
     question: str
 
 
+GREETING = re.compile(
+    r"^\s*(hi+|hello+|hey+|helo|yo|hola|namaste|good (morning|afternoon|evening)|"
+    r"how are you|what's up|sup)\s*[!.?]*\s*$", re.I)
+
+
 @router.post("/query")
 async def query_documents(req: QueryRequest):
+    if GREETING.match(req.question):
+        return {"answer": "How can I help you?", "sources": []}
     results = search_chunks(get_embedding(req.question), top_k=TOP_K)
     if not results:
         return {

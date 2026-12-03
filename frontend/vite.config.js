@@ -8,6 +8,7 @@ export default defineConfig({
     proxy: {
       '/api': 'http://localhost:8000',
       '/images': 'http://localhost:8000',
+      '/audio': 'http://localhost:8000',
     },
   },
 })

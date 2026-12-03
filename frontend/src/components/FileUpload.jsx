@@ -47,11 +47,11 @@ export default function FileUpload({ onUpload }) {
       >
         <span className="icon">📄</span>
         <p>{loading ? 'Uploading…' : 'Drop file here or click to browse'}</p>
-        <p className="hint">PDF, TXT or an image (PNG, JPG)</p>
+        <p className="hint">PDF, TXT, image (PNG, JPG) or song (MP3, WAV)</p>
         <input
           ref={inputRef}
           type="file"
-          accept=".pdf,.txt,.png,.jpg,.jpeg,.webp"
+          accept=".pdf,.txt,.png,.jpg,.jpeg,.webp,.mp3,.wav,.ogg,.flac,.m4a,.aac"
           hidden
           onChange={(e) => upload(e.target.files[0])}
         />

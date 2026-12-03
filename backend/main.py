@@ -29,6 +29,8 @@ async def global_exception_handler(request: Request, exc: Exception):
     )
 
 os.makedirs(upload.IMAGE_DIR, exist_ok=True)
+os.makedirs(upload.AUDIO_DIR, exist_ok=True)
+app.mount("/audio", StaticFiles(directory=upload.AUDIO_DIR), name="audio")
 app.mount("/images", StaticFiles(directory=upload.IMAGE_DIR), name="images")
 
 app.include_router(upload.router, prefix="/api")

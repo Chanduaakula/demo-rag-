@@ -57,7 +57,7 @@ export default function App() {
               {others.length > 0 && (
                 <ul>
                   {others.map((d) => (
-                    <li key={`${d.type}:${d.name}`} title={d.name}>{d.name}</li>
+                    <li key={`${d.type}:${d.name}`} title={d.name}>{d.type === 'audio' ? '🎵 ' : ''}{d.name}</li>
                   ))}
                 </ul>
               )}

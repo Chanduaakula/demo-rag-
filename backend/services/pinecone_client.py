@@ -1,6 +1,6 @@
 import os
 from pinecone import Pinecone
-from services.embeddings import get_embedding, get_image_embedding
+from services.embeddings import get_embedding, get_image_embedding, get_audio_embedding
 
 def _index():
     pc = Pinecone(api_key=os.getenv("PINECONE_API_KEY"))
@@ -28,6 +28,14 @@ def upsert_image(image_bytes: bytes, mime_type: str, filename: str):
         "metadata": {"type": "image", "source": filename, "image_url": f"/images/{filename}"},
     }])
 
+def upsert_audio(audio_bytes: bytes, mime_type: str, filename: str):
+    embedding = get_audio_embedding(audio_bytes, mime_type)
+    _index().upsert(vectors=[{
+        "id": f"audio__{filename}",
+        "values": embedding,
+        "metadata": {"type": "audio", "source": filename, "audio_url": f"/audio/{filename}"},
+    }])
+
 def search_chunks(embedding: list[float], top_k: int = 10) -> list[dict]:
     results = _index().query(vector=embedding, top_k=top_k, include_metadata=True)
     return [
@@ -35,8 +43,11 @@ def search_chunks(embedding: list[float], top_k: int = 10) -> list[dict]:
             "type": m.metadata.get("type", "text"),
             "text": m.metadata.get("text", ""),
             "image_url": m.metadata.get("image_url"),
+            "audio_url": m.metadata.get("audio_url"),
             "source": m.metadata["source"],
-            "score": round(m.score, 4),
+            # Pinecone returns raw cosine (-1..1); Atlas returns (1+cos)/2. Use Atlas's
+            # scale so the thresholds in routes/query.py behave the same for both stores.
+            "score": round((1 + m.score) / 2, 4),
         }
         for m in results.matches
     ]
@@ -47,7 +58,10 @@ def list_documents() -> list[dict]:
     docs: dict[tuple, dict] = {}
     for ids in _index().list():
         for vid in ids:
-            if vid.startswith("image__"):
+            if vid.startswith("audio__"):
+                name = vid[len("audio__"):]
+                docs[(name, "audio")] = {"name": name, "type": "audio", "image_url": None, "audio_url": f"/audio/{name}"}
+            elif vid.startswith("image__"):
                 name = vid[len("image__"):]
                 docs[(name, "image")] = {"name": name, "type": "image", "image_url": f"/images/{name}"}
             else:

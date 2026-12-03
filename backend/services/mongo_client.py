@@ -2,7 +2,7 @@ import os
 from pymongo import MongoClient
 
 # Same three functions as pinecone_client.py, so the rest of the app does not change.
-from services.embeddings import get_embedding, get_image_embedding
+from services.embeddings import get_embedding, get_image_embedding, get_audio_embedding
 
 _client = None
 INDEX_NAME = "vector_index"   # created by create_mongo_index.py
@@ -45,6 +45,20 @@ def upsert_image(image_bytes: bytes, mime_type: str, filename: str):
         upsert=True,
     )
 
+def upsert_audio(audio_bytes: bytes, mime_type: str, filename: str):
+    doc_id = f"audio__{filename}"
+    _collection().replace_one(
+        {"_id": doc_id},
+        {
+            "_id": doc_id,
+            "type": "audio",
+            "source": filename,
+            "audio_url": f"/audio/{filename}",
+            VECTOR_FIELD: get_audio_embedding(audio_bytes, mime_type),
+        },
+        upsert=True,
+    )
+
 def search_chunks(embedding: list[float], top_k: int = 10) -> list[dict]:
     pipeline = [
         {
@@ -63,6 +77,7 @@ def search_chunks(embedding: list[float], top_k: int = 10) -> list[dict]:
                 "text": 1,
                 "source": 1,
                 "image_url": 1,
+                "audio_url": 1,
                 "score": {"$meta": "vectorSearchScore"},
             }
         },
@@ -72,6 +87,7 @@ def search_chunks(embedding: list[float], top_k: int = 10) -> list[dict]:
             "type": d.get("type", "text"),
             "text": d.get("text", ""),
             "image_url": d.get("image_url"),
+            "audio_url": d.get("audio_url"),
             "source": d["source"],
             "score": round(d["score"], 4),
         }
@@ -85,11 +101,12 @@ def list_documents() -> list[dict]:
         {"$group": {
             "_id": {"source": "$source", "type": "$type"},
             "image_url": {"$first": "$image_url"},
+            "audio_url": {"$first": "$audio_url"},
         }},
         {"$sort": {"_id.source": 1}},
     ]
     return [
-        {"name": d["_id"]["source"], "type": d["_id"].get("type") or "text", "image_url": d.get("image_url")}
+        {"name": d["_id"]["source"], "type": d["_id"].get("type") or "text", "image_url": d.get("image_url"), "audio_url": d.get("audio_url")}
         for d in _collection().aggregate(pipeline)
         if d["_id"].get("source")
     ]

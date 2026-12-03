@@ -45,3 +45,6 @@ logs/
 
 # Uploaded images (served by the backend)
 backend/images/
+
+# Uploaded songs (served by the backend)
+backend/audio/
