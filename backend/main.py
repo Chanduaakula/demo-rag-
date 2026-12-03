@@ -11,9 +11,15 @@ from routes import upload, query
 
 app = FastAPI(title="RAG Demo API")
 
+# FRONTEND_URL may hold one or several comma-separated URLs; a trailing "/" or spaces are ignored.
+DEFAULT_FRONTEND = "https://demo-rag01.onrender.com"  # the deployed site is always allowed
+FRONTEND_URLS = [DEFAULT_FRONTEND] + [
+    u.strip().strip('"\'').rstrip("/") for u in os.getenv("FRONTEND_URL", "").split(",") if u.strip()
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"] + ([os.getenv("FRONTEND_URL")] if os.getenv("FRONTEND_URL") else []),
+    allow_origins=["http://localhost:5173"] + FRONTEND_URLS,
     allow_origin_regex=r"http://(localhost|127\.0\.0\.1):\d+",
     allow_credentials=True,
     allow_methods=["*"],
