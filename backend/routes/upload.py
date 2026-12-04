@@ -2,6 +2,8 @@ import os
 from fastapi import APIRouter, UploadFile, File, HTTPException
 from services.document_processor import process_document
 from services.vector_store import upsert_chunks, upsert_image, upsert_audio, list_documents
+from services import storage
+from services.embeddings import get_image_embedding, get_audio_embedding
 
 router = APIRouter()
 
@@ -16,23 +18,42 @@ async def upload_document(file: UploadFile = File(...)):
     content = await file.read()
 
     if file.content_type in IMAGE_TYPES:
-        os.makedirs(IMAGE_DIR, exist_ok=True)
         name = os.path.basename(file.filename)
-        with open(os.path.join(IMAGE_DIR, name), "wb") as f:
-            f.write(content)
-        upsert_image(content, file.content_type, name)
+        try:
+            embedding = get_image_embedding(content, file.content_type)   # first: a bad image never reaches S3
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=f"Could not index this image: {e}")
+        url = None
+        if storage.enabled():
+            try:
+                url = storage.upload(content, name, file.content_type)
+            except Exception as e:
+                raise HTTPException(status_code=502, detail=f"Could not store the image in S3: {e}")
+        else:
+            os.makedirs(IMAGE_DIR, exist_ok=True)
+            with open(os.path.join(IMAGE_DIR, name), "wb") as f:
+                f.write(content)
+        upsert_image(content, file.content_type, name, url, embedding)
         return {"message": f"Uploaded image '{name}'", "chunks": 1}
 
     if file.content_type in AUDIO_TYPES:
-        os.makedirs(AUDIO_DIR, exist_ok=True)
         name = os.path.basename(file.filename)
+        mime = "audio/mpeg" if file.content_type == "audio/mp3" else file.content_type
         try:
-            mime = "audio/mpeg" if file.content_type == "audio/mp3" else file.content_type
-            upsert_audio(content, mime, name)
+            embedding = get_audio_embedding(content, mime)   # first: a bad song never reaches S3
         except Exception as e:
             raise HTTPException(status_code=400, detail=f"Could not index this song (it may be too long, try a clip under ~80 seconds): {e}")
-        with open(os.path.join(AUDIO_DIR, name), "wb") as f:
-            f.write(content)
+        url = None
+        if storage.enabled():
+            try:
+                url = storage.upload(content, name, mime)
+            except Exception as e:
+                raise HTTPException(status_code=502, detail=f"Could not store the song in S3: {e}")
+        else:
+            os.makedirs(AUDIO_DIR, exist_ok=True)
+            with open(os.path.join(AUDIO_DIR, name), "wb") as f:
+                f.write(content)
+        upsert_audio(content, mime, name, url, embedding)
         return {"message": f"Uploaded song '{name}'", "chunks": 1}
 
     if file.content_type not in TEXT_TYPES:

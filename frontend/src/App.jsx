@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import FileUpload from './components/FileUpload'
 import ChatWindow from './components/ChatWindow'
 import Lightbox from './components/Lightbox'
+import { mediaUrl } from './media'
 import './App.css'
 
 const API = import.meta.env.VITE_API_URL || ''
@@ -14,7 +15,7 @@ function ImageTile({ doc, onOpen }) {
   return (
     <button type="button" className="image-tile" onClick={onOpen} title={doc.name} aria-label={`View ${doc.name}`}>
       <img
-        src={`${API}${doc.image_url}`}
+        src={mediaUrl(doc.image_url)}
         alt={doc.name}
         loading="lazy"
         onError={() => setFailed(true)}
@@ -132,7 +133,7 @@ export default function App() {
 
       {viewer !== null && (
         <Lightbox
-          items={images.map((d) => ({ src: `${API}${d.image_url}`, name: d.name }))}
+          items={images.map((d) => ({ src: mediaUrl(d.image_url), name: d.name }))}
           index={viewer}
           onClose={() => setViewer(null)}
           onNav={setViewer}

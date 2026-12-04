@@ -31,7 +31,7 @@ def upsert_chunks(chunks: list[dict], filename: str):
             upsert=True,
         )
 
-def upsert_image(image_bytes: bytes, mime_type: str, filename: str):
+def upsert_image(image_bytes: bytes, mime_type: str, filename: str, url: str | None = None, embedding: list | None = None):
     doc_id = f"image__{filename}"
     _collection().replace_one(
         {"_id": doc_id},
@@ -39,13 +39,13 @@ def upsert_image(image_bytes: bytes, mime_type: str, filename: str):
             "_id": doc_id,
             "type": "image",
             "source": filename,
-            "image_url": f"/images/{filename}",
-            VECTOR_FIELD: get_image_embedding(image_bytes, mime_type),
+            "image_url": url or f"/images/{filename}",
+            VECTOR_FIELD: embedding or get_image_embedding(image_bytes, mime_type),
         },
         upsert=True,
     )
 
-def upsert_audio(audio_bytes: bytes, mime_type: str, filename: str):
+def upsert_audio(audio_bytes: bytes, mime_type: str, filename: str, url: str | None = None, embedding: list | None = None):
     doc_id = f"audio__{filename}"
     _collection().replace_one(
         {"_id": doc_id},
@@ -53,8 +53,8 @@ def upsert_audio(audio_bytes: bytes, mime_type: str, filename: str):
             "_id": doc_id,
             "type": "audio",
             "source": filename,
-            "audio_url": f"/audio/{filename}",
-            VECTOR_FIELD: get_audio_embedding(audio_bytes, mime_type),
+            "audio_url": url or f"/audio/{filename}",
+            VECTOR_FIELD: embedding or get_audio_embedding(audio_bytes, mime_type),
         },
         upsert=True,
     )

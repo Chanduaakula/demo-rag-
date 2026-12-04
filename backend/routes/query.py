@@ -1,6 +1,7 @@
 import mimetypes
 import os
 import re
+import urllib.request
 from typing import Optional
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
@@ -91,7 +92,15 @@ def _keep_matching_images(results: list[dict], by_image: bool = False) -> list[d
 
 
 def _load_stored_image(image_url: str) -> Optional[types.Part]:
-    """Read a stored image back from disk so Gemini can look at it."""
+    """Read a stored image back (from S3 or disk) so Gemini can look at it."""
+    if (image_url or "").startswith(("http://", "https://")):
+        try:
+            with urllib.request.urlopen(image_url, timeout=10) as resp:
+                data = resp.read(8 * 1024 * 1024)
+                mime = resp.headers.get_content_type() or "image/jpeg"
+            return types.Part.from_bytes(data=data, mime_type=mime)
+        except Exception:
+            return None
     name = os.path.basename(image_url or "")
     path = os.path.join(IMAGE_DIR, name)
     if not name or not os.path.isfile(path):

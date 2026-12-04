@@ -20,20 +20,20 @@ def upsert_chunks(chunks: list[dict], filename: str):
     for i in range(0, len(vectors), 100):
         index.upsert(vectors=vectors[i : i + 100])
 
-def upsert_image(image_bytes: bytes, mime_type: str, filename: str):
-    embedding = get_image_embedding(image_bytes, mime_type)
+def upsert_image(image_bytes: bytes, mime_type: str, filename: str, url: str | None = None, embedding: list | None = None):
+    embedding = embedding or get_image_embedding(image_bytes, mime_type)
     _index().upsert(vectors=[{
         "id": f"image__{filename}",
         "values": embedding,
-        "metadata": {"type": "image", "source": filename, "image_url": f"/images/{filename}"},
+        "metadata": {"type": "image", "source": filename, "image_url": url or f"/images/{filename}"},
     }])
 
-def upsert_audio(audio_bytes: bytes, mime_type: str, filename: str):
-    embedding = get_audio_embedding(audio_bytes, mime_type)
+def upsert_audio(audio_bytes: bytes, mime_type: str, filename: str, url: str | None = None, embedding: list | None = None):
+    embedding = embedding or get_audio_embedding(audio_bytes, mime_type)
     _index().upsert(vectors=[{
         "id": f"audio__{filename}",
         "values": embedding,
-        "metadata": {"type": "audio", "source": filename, "audio_url": f"/audio/{filename}"},
+        "metadata": {"type": "audio", "source": filename, "audio_url": url or f"/audio/{filename}"},
     }])
 
 def search_chunks(embedding: list[float], top_k: int = 10) -> list[dict]:

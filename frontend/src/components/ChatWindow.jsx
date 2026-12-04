@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import Lightbox from './Lightbox'
+import { mediaUrl } from '../media'
 import './ChatWindow.css'
 
 const API = import.meta.env.VITE_API_URL || ''
@@ -26,7 +27,7 @@ function MediaImage({ im, onOpen }) {
   return (
     <figure className="media-card">
       <button type="button" className="media-thumb" onClick={onOpen} aria-label={`View ${im.source}`}>
-        <img src={`${API}${im.image_url}`} alt={im.source} loading="lazy" onError={() => setFailed(true)} />
+        <img src={mediaUrl(im.image_url)} alt={im.source} loading="lazy" onError={() => setFailed(true)} />
         <span className="media-zoom" aria-hidden="true">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <path d="M15 3h6v6" /><path d="M9 21H3v-6" /><path d="M21 3l-7 7" /><path d="M3 21l7-7" />
@@ -80,7 +81,7 @@ function Message({ m }) {
             </div>
             {viewer !== null && (
               <Lightbox
-                items={m.images.map((im) => ({ src: `${API}${im.image_url}`, name: im.source }))}
+                items={m.images.map((im) => ({ src: mediaUrl(im.image_url), name: im.source }))}
                 index={viewer}
                 onClose={() => setViewer(null)}
                 onNav={setViewer}
@@ -92,7 +93,7 @@ function Message({ m }) {
         {m.songs?.map((s, k) => (
           <div className="song" key={k}>
             <div className="song-name">🎵 <span>{s.source}</span></div>
-            <audio controls preload="none" src={`${API}${s.audio_url}`} />
+            <audio controls preload="none" src={mediaUrl(s.audio_url)} />
           </div>
         ))}
 
